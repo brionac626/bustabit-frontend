@@ -189,3 +189,64 @@ export interface LiveGameState {
   myCashoutX100: number | null
   myPayoutMinor: number | null
 }
+
+export type WalletDirection = 'DEPOSIT' | 'WITHDRAW'
+
+export type WalletTxStatus = 'PENDING' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED'
+
+export type LedgerEntryKind =
+  | 'DEPOSIT'
+  | 'WITHDRAW_LOCK'
+  | 'WITHDRAW_REFUND'
+  | 'BET_WAGER'
+  | 'BET_WIN'
+  | 'BET_CANCEL_REFUND'
+
+export type DepositSimulateMode = 'checkout' | 'instant_success' | 'delayed_success' | 'instant_fail'
+
+export type FaultAutoOutcome = '' | 'succeeded' | 'failed' | 'processing'
+
+export interface FaultOptions {
+  autoOutcome?: FaultAutoOutcome
+  autoOutcomeDelayMs?: number
+  webhookDelayMs?: number
+  corruptSignature?: boolean
+  duplicateDeliveryCount?: number
+}
+
+export interface CreateDepositRequest {
+  amountMinor: number
+  currency?: string
+  simulateMode: DepositSimulateMode
+  faultConfig?: FaultOptions
+}
+
+export interface CreateWithdrawalRequest {
+  amountMinor: number
+  currency?: string
+  destination: string
+  faultConfig?: FaultOptions
+}
+
+export interface WalletTransaction {
+  txId: string
+  direction: WalletDirection
+  status: WalletTxStatus
+  amount: Money
+  providerRefId?: string
+  checkoutUrl?: string
+  destination?: string
+  failureReason?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LedgerEntry {
+  id: string
+  kind: LedgerEntryKind
+  deltaMinor: number
+  balanceAfterMinor: number
+  currency: string
+  refId?: string
+  createdAt: string
+}

@@ -89,3 +89,23 @@ export function formatMultiplier(multX100: number): string {
 export function formatUsdMinor(amountMinor: number): string {
   return `$${(amountMinor / 100).toFixed(2)}`
 }
+
+export function formatSignedUsdMinor(deltaMinor: number): string {
+  const sign = deltaMinor > 0 ? '+' : deltaMinor < 0 ? '-' : ''
+  return `${sign}$${(Math.abs(deltaMinor) / 100).toFixed(2)}`
+}
+
+/**
+ * Parses a decimal USD string (e.g. "25", "25.5", "100.25") into exact integer cents.
+ * Returns null if invalid, <= 0, or more than 2 fractional digits.
+ */
+export function parseUsdToMinor(raw: string): number | null {
+  const clean = raw.trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null
+  const [wholeStr, fracStr = ''] = clean.split('.')
+  const whole = Number(wholeStr)
+  const frac = Number(fracStr.padEnd(2, '0'))
+  const minor = whole * 100 + frac
+  if (!Number.isSafeInteger(minor) || minor <= 0) return null
+  return minor
+}

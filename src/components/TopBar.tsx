@@ -7,9 +7,10 @@ export interface TopBarProps {
   onlineCount: number
   user: UserProfile | null
   onOpenAuth: () => void
+  onOpenWallet: () => void
 }
 
-export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth }: TopBarProps) {
+export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth, onOpenWallet }: TopBarProps) {
   const connLabel =
     connState === 'connected'
       ? rttMs !== null
@@ -23,7 +24,7 @@ export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth }: TopB
     <header className="topbar">
       <div className="brand-group">
         <h1 className="brand-title">Bustabit Demo</h1>
-        <span className="brand-tag">Provably Fair · M2</span>
+        <span className="brand-tag">Provably Fair · M3</span>
       </div>
 
       <div className="topbar-meta">
@@ -37,9 +38,16 @@ export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth }: TopB
         </span>
 
         {user && (
-          <span className="balance-chip tabular-nums" data-testid="wallet-balance">
-            {formatUsdMinor(user.balance.amountMinor)}
-          </span>
+          <button
+            id="open-wallet-btn"
+            type="button"
+            className="balance-btn tabular-nums"
+            onClick={onOpenWallet}
+            data-testid="wallet-btn"
+          >
+            <span data-testid="wallet-balance">{formatUsdMinor(user.balance.amountMinor)}</span>
+            <span className="balance-btn-label">錢包</span>
+          </button>
         )}
 
         <button

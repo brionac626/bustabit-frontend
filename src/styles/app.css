@@ -608,6 +608,301 @@ dialog.auth-dialog::backdrop {
   font-size: 0.86rem;
 }
 
+/* M3 Wallet Trigger Button */
+.balance-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0.35rem 0.78rem;
+  border-radius: 8px;
+  background-color: var(--surface);
+  border: 1px solid var(--accent-strong);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 90ms ease;
+}
+
+.balance-btn:hover {
+  background-color: var(--accent-bg);
+}
+
+.balance-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.balance-btn-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.08rem 0.38rem;
+  border-radius: 5px;
+  background-color: var(--accent-bg);
+  color: var(--accent-ink);
+}
+
+/* M3 Wallet Modal Dialog (Modern Web Guidance) */
+dialog.wallet-dialog {
+  width: min(680px, calc(100vw - 1.5rem));
+  max-height: min(88vh, 780px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+  overflow: auto;
+}
+
+dialog.wallet-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.wallet-dialog::backdrop {
+  background-color: rgba(4, 8, 12, 0.65);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.wallet-inner {
+  padding: 1.25rem 1.35rem 1.4rem;
+}
+
+.wallet-balance-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.wallet-tablist {
+  display: flex;
+  gap: 0.2rem;
+  border-bottom: 1px solid var(--border);
+  margin: 0.25rem 0 1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.wallet-tab {
+  position: relative;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding: 0.58rem 0.95rem;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease;
+}
+
+.wallet-tab:hover {
+  color: var(--text);
+}
+
+.wallet-tab[aria-selected='true'] {
+  color: var(--accent);
+}
+
+.wallet-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0.45rem;
+  right: 0.45rem;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--accent);
+  border-radius: 2px;
+}
+
+.wallet-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.wallet-tabpanel[hidden] {
+  display: none;
+}
+
+.wallet-note {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background-color: var(--surface-alt);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.wallet-note code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.select-input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.54rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-alt);
+  color: var(--text);
+}
+
+.select-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.fault-details {
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  padding: 0.6rem 0.85rem;
+  background-color: color-mix(in srgb, var(--surface-alt) 55%, transparent);
+}
+
+.fault-summary {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.fault-details[open] .fault-summary {
+  color: var(--text);
+  margin-bottom: 0.65rem;
+}
+
+.fault-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.switch-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.82rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.switch-row input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 1.05rem;
+  height: 1.05rem;
+  cursor: pointer;
+}
+
+.switch-row input[type='checkbox'][switch] {
+  width: auto;
+  height: auto;
+}
+
+.switch-row input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.checkout-link {
+  display: inline-block;
+  margin-top: 0.35rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.checkout-link.inline {
+  margin-top: 0;
+  font-size: 0.78rem;
+}
+
+.wallet-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.wallet-table-wrap {
+  overflow-x: auto;
+  max-height: 360px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.wallet-table {
+  font-size: 0.79rem;
+}
+
+.tx-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.14rem 0.42rem;
+  border-radius: 5px;
+  background-color: var(--surface-alt);
+  color: var(--text);
+}
+
+.tx-badge.status-succeeded,
+.tx-badge.kind-deposit,
+.tx-badge.kind-bet_win,
+.tx-badge.kind-withdraw_refund,
+.tx-badge.kind-bet_cancel_refund {
+  background-color: var(--accent-bg);
+  color: var(--accent-ink);
+}
+
+.tx-badge.status-pending,
+.tx-badge.status-processing,
+.tx-badge.kind-withdraw_lock {
+  background-color: var(--amber-bg);
+  color: var(--amber);
+}
+
+.tx-badge.status-failed,
+.tx-badge.status-expired,
+.tx-badge.kind-bet_wager {
+  background-color: var(--danger-bg);
+  color: var(--danger);
+}
+
+.ledger-pos {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.ledger-neg {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.muted-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.wallet-detail-cell {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.detail-err {
+  color: var(--danger);
+  font-size: 0.76rem;
+}
+
 @media (max-width: 960px) {
   .workspace {
     grid-template-columns: 1fr;
@@ -628,7 +923,8 @@ dialog.auth-dialog::backdrop {
     padding: 0 0.85rem 2rem;
   }
 
-  .bet-grid {
+  .bet-grid,
+  .fault-grid {
     grid-template-columns: 1fr;
   }
 

@@ -1,4 +1,14 @@
-import type { AuthResponse, FairnessChainInfo, ProblemDetail, RoundPublic, UserProfile } from './types.ts'
+import type {
+  AuthResponse,
+  CreateDepositRequest,
+  CreateWithdrawalRequest,
+  FairnessChainInfo,
+  LedgerEntry,
+  ProblemDetail,
+  RoundPublic,
+  UserProfile,
+  WalletTransaction,
+} from './types.ts'
 
 const TOKEN_STORAGE_KEY = 'bustabit_auth_token'
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/+$/, '') ?? ''
@@ -89,4 +99,46 @@ export async function getFairnessChain(): Promise<FairnessChainInfo> {
 export async function getRounds(limit = 30): Promise<RoundPublic[]> {
   const res = await requestJSON<{ items: RoundPublic[] }>(`/api/v1/rounds?limit=${limit}`)
   return res.items
+}
+
+export async function listWalletTransactions(token: string, limit = 50): Promise<WalletTransaction[]> {
+  const res = await requestJSON<{ items: WalletTransaction[] }>(`/api/v1/wallet/transactions?limit=${limit}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return res.items
+}
+
+export async function listLedgerEntries(token: string, limit = 50): Promise<LedgerEntry[]> {
+  const res = await requestJSON<{ items: LedgerEntry[] }>(`/api/v1/wallet/ledger?limit=${limit}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return res.items
+}
+
+export async function createDeposit(
+  token: string,
+  req: CreateDepositRequest,
+  idempotencyKey?: string,
+): Promise<WalletTransaction> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+  return requestJSON<WalletTransaction>('/api/v1/wallet/deposits', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(req),
+  })
+}
+
+export async function createWithdrawal(
+  token: string,
+  req: CreateWithdrawalRequest,
+  idempotencyKey?: string,
+): Promise<WalletTransaction> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+  return requestJSON<WalletTransaction>('/api/v1/wallet/withdrawals', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(req),
+  })
 }

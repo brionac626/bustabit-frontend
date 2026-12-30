@@ -34,6 +34,7 @@ import { CrashCanvas } from './components/CrashCanvas.tsx'
 import { HistoryBar } from './components/HistoryBar.tsx'
 import { PlayersTable } from './components/PlayersTable.tsx'
 import { TopBar } from './components/TopBar.tsx'
+import { WalletModal, type WalletTab } from './components/WalletModal.tsx'
 import { ClockSync } from './core/clockSync.ts'
 import { formatMultiplier, formatUsdMinor } from './core/math.ts'
 import { CrashWsClient } from './realtime/wsClient.ts'
@@ -86,6 +87,16 @@ export function App() {
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
 
+  const [walletOpen, setWalletOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('wallet') === 'return'
+  })
+  const [walletTab, setWalletTab] = useState<WalletTab>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('wallet') === 'return' ? 'transactions' : 'deposit'
+  })
+  const [walletEventSeq, setWalletEventSeq] = useState(0)
+
   const [connState, setConnState] = useState<ConnectionState>('connecting')
   const [rttMs, setRttMs] = useState<number | null>(null)
   const [onlineCount, setOnlineCount] = useState(1)
@@ -99,6 +110,17 @@ export function App() {
   useEffect(() => {
     userRef.current = user
   }, [user])
+
+  // Clean ?wallet=return from the URL after initializing WalletModal state.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('wallet') === 'return') {
+      params.delete('wallet')
+      const qs = params.toString()
+      const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
+      window.history.replaceState({}, '', cleanUrl)
+    }
+  }, [])
 
   const syncLiveMyBet = useCallback((next: MyBetPublic | null) => {
     liveRef.current.myBetAmountMinor = next?.amountMinor ?? 0
@@ -344,6 +366,28 @@ export function App() {
           if (typeof d.balanceMinor === 'number') {
             applyBalanceMinor(d.balanceMinor)
           }
+          setWalletEventSeq((seq) => seq + 1)
+          const balText = typeof d.balanceMinor === 'number' ? formatUsdMinor(d.balanceMinor) : ''
+          switch (d.reason) {
+            case 'DEPOSIT':
+              setFeedback({ kind: 'info', message: `入金成功！目前餘額 ${balText}` })
+              break
+            case 'DEPOSIT_FAILED':
+              setFeedback({ kind: 'error', message: '入金失敗，餘額未變動。' })
+              break
+            case 'DEPOSIT_EXPIRED':
+              setFeedback({ kind: 'error', message: '入金連結已逾時未付款。' })
+              break
+            case 'WITHDRAW_LOCK':
+              setFeedback({ kind: 'info', message: `出金申請已凍結款項，目前可用餘額 ${balText}` })
+              break
+            case 'WITHDRAW_REFUND':
+              setFeedback({ kind: 'info', message: `出金失敗已自動補償退款，目前餘額 ${balText}` })
+              break
+            case 'PAYOUT_SUCCEEDED':
+              setFeedback({ kind: 'info', message: `出金撥款已完成！目前餘額 ${balText}` })
+              break
+          }
           break
         }
 
@@ -449,6 +493,7 @@ export function App() {
     setMyQueuedBet(null)
     syncLiveMyBet(null)
     setAuthDialogOpen(false)
+    setWalletOpen(false)
     setFeedback({ kind: 'info', message: '已登出，目前為匿名觀戰模式。' })
     wsRef.current?.setToken(null)
   }
@@ -492,6 +537,15 @@ export function App() {
         onOpenAuth={() => {
           setAuthError(null)
           setAuthDialogOpen(true)
+        }}
+        onOpenWallet={() => {
+          if (!token || !user) {
+            setAuthError(null)
+            setAuthDialogOpen(true)
+            return
+          }
+          setWalletTab('deposit')
+          setWalletOpen(true)
         }}
       />
 
@@ -541,6 +595,22 @@ export function App() {
         onGuestStart={handleGuestStart}
         onLogin={handleLogin}
         onLogout={handleLogout}
+      />
+
+      <WalletModal
+        open={walletOpen}
+        activeTab={walletTab}
+        onTabChange={setWalletTab}
+        token={token}
+        user={user}
+        walletEventSeq={walletEventSeq}
+        onClose={() => setWalletOpen(false)}
+        onNeedAuth={() => {
+          setWalletOpen(false)
+          setAuthError(null)
+          setAuthDialogOpen(true)
+        }}
+        onBalanceChanged={applyBalanceMinor}
       />
     </div>
   )

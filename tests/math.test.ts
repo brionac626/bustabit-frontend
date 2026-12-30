@@ -10,7 +10,9 @@ import {
   calculatePayoutMinor,
   computeCrashPointFromHmacHex,
   elapsedMsForMultiplier,
+  formatSignedUsdMinor,
   multiplierAtElapsedMs,
+  parseUsdToMinor,
 } from '../src/core/math.ts'
 import {
   computeCrashPointX100,
@@ -137,5 +139,21 @@ describe('Golden test vectors parity (bustabit-hub v1.0.0)', () => {
       expect(result.payoutMinor, `${tc.label}:payout`).toBe(tc.expectedPayoutMinor)
       expect(result.profitMinor, `${tc.label}:profit`).toBe(tc.expectedProfitMinor)
     }
+  })
+
+  it('parses USD decimal strings strictly into integer cents', () => {
+    expect(parseUsdToMinor('100')).toBe(10000)
+    expect(parseUsdToMinor(' 25.5 ')).toBe(2550)
+    expect(parseUsdToMinor('1.05')).toBe(105)
+    expect(parseUsdToMinor('0')).toBeNull()
+    expect(parseUsdToMinor('-5')).toBeNull()
+    expect(parseUsdToMinor('1.234')).toBeNull()
+    expect(parseUsdToMinor('abc')).toBeNull()
+  })
+
+  it('formats signed USD minor deltas', () => {
+    expect(formatSignedUsdMinor(5000)).toBe('+$50.00')
+    expect(formatSignedUsdMinor(-2550)).toBe('-$25.50')
+    expect(formatSignedUsdMinor(0)).toBe('$0.00')
   })
 })
