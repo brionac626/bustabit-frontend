@@ -1,110 +1,548 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  CURRENCY_USD,
-  DEFAULT_HOUSE_EDGE_PCT,
-  DEFAULT_MAX_CAP_X100,
-  GROWTH_RATE_PER_MS,
-  calculatePayoutMinor,
-  elapsedMsForMultiplier,
-  formatMultiplier,
-  formatUsdMinor,
-  multiplierAtElapsedMs,
-} from './core/math.ts'
+  ApiError,
+  clearStoredToken,
+  getMe,
+  guestAuth,
+  loadStoredToken,
+  loginAuth,
+  saveStoredToken,
+} from './api/client.ts'
+import type {
+  BetCancelledData,
+  BetCashedOutData,
+  BetPublic,
+  ConnectionState,
+  HistoryItem,
+  LiveGameState,
+  MyBetPublic,
+  PresenceCountData,
+  RoundCrashedData,
+  RoundHeartbeatData,
+  RoundPublic,
+  RoundStartedData,
+  RoundWaitingData,
+  SnapshotData,
+  UserProfile,
+  WalletBalanceUpdatedData,
+  WsEnvelope,
+  WsErrorData,
+} from './api/types.ts'
+import { AuthDialog } from './components/AuthDialog.tsx'
+import { BetPanel } from './components/BetPanel.tsx'
+import { CrashCanvas } from './components/CrashCanvas.tsx'
+import { HistoryBar } from './components/HistoryBar.tsx'
+import { PlayersTable } from './components/PlayersTable.tsx'
+import { TopBar } from './components/TopBar.tsx'
+import { ClockSync } from './core/clockSync.ts'
+import { formatMultiplier, formatUsdMinor } from './core/math.ts'
+import { CrashWsClient } from './realtime/wsClient.ts'
+
+const INITIAL_LIVE: LiveGameState = {
+  roundId: 0,
+  state: 'WAITING',
+  bettingStartsAtMs: 0,
+  bettingEndsAtMs: 0,
+  startedAtMs: 0,
+  crashPointX100: 0,
+  myBetAmountMinor: 0,
+  myBetStatus: null,
+  myAutoCashoutX100: null,
+  myCashoutX100: null,
+  myPayoutMinor: null,
+}
+
+function errorMessageForCode(code: string, fallback: string): string {
+  switch (code) {
+    case 'UNAUTHORIZED':
+      return '請先登入或建立遊客帳號。'
+    case 'INSUFFICIENT_BALANCE':
+      return '可用餘額不足，請降低下注金額。'
+    case 'BETTING_CLOSED':
+      return '本局已停止下注，請勾選預約下一局。'
+    case 'BET_ALREADY_EXISTS':
+      return '本局已有進行中或預約的注單。'
+    case 'ROUND_ALREADY_CRASHED':
+      return '請求抵達時已達爆點。'
+    case 'ALREADY_CASHED_OUT':
+      return '此注單已完成跳車結算。'
+    case 'BET_NOT_FOUND':
+      return '目前沒有可操作的注單。'
+    default:
+      return fallback || '操作失敗，請稍後再試。'
+  }
+}
 
 export function App() {
-  const [elapsedMs, setElapsedMs] = useState(11553)
-  const [betDollars, setBetDollars] = useState(10)
+  const clockSync = useMemo(() => new ClockSync(7), [])
+  const liveRef = useRef<LiveGameState>({ ...INITIAL_LIVE })
+  const cashoutPayoutRef = useRef<HTMLSpanElement | null>(null)
+  const wsRef = useRef<CrashWsClient | null>(null)
+  const userRef = useRef<UserProfile | null>(null)
 
-  const preview = useMemo(() => {
-    const safeElapsed = Number.isFinite(elapsedMs) && elapsedMs >= 0 ? Math.floor(elapsedMs) : 0
-    const multX100 = multiplierAtElapsedMs(safeElapsed)
-    const betMinor = Math.max(100, Math.round((Number.isFinite(betDollars) ? betDollars : 1) * 100))
-    const payout = calculatePayoutMinor(betMinor, multX100)
-    const timeTo2x = elapsedMsForMultiplier(200)
-    return { safeElapsed, multX100, betMinor, payout, timeTo2x }
-  }, [elapsedMs, betDollars])
+  const [token, setToken] = useState<string | null>(() => loadStoredToken())
+  const [user, setUser] = useState<UserProfile | null>(null)
+  const [authDialogOpen, setAuthDialogOpen] = useState(false)
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
+
+  const [connState, setConnState] = useState<ConnectionState>('connecting')
+  const [rttMs, setRttMs] = useState<number | null>(null)
+  const [onlineCount, setOnlineCount] = useState(1)
+  const [round, setRound] = useState<RoundPublic | null>(null)
+  const [activeBets, setActiveBets] = useState<BetPublic[]>([])
+  const [myBet, setMyBet] = useState<MyBetPublic | null>(null)
+  const [myQueuedBet, setMyQueuedBet] = useState<MyBetPublic | null>(null)
+  const [history, setHistory] = useState<HistoryItem[]>([])
+  const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; message: string } | null>(null)
+
+  useEffect(() => {
+    userRef.current = user
+  }, [user])
+
+  const syncLiveMyBet = useCallback((next: MyBetPublic | null) => {
+    liveRef.current.myBetAmountMinor = next?.amountMinor ?? 0
+    liveRef.current.myBetStatus = next?.status ?? null
+    liveRef.current.myAutoCashoutX100 = next?.autoCashoutX100 ?? null
+    liveRef.current.myCashoutX100 = next?.cashoutX100 ?? null
+    liveRef.current.myPayoutMinor = next?.payoutMinor ?? null
+  }, [])
+
+  const applyBalanceMinor = useCallback((balanceMinor: number) => {
+    setUser((prev) => (prev ? { ...prev, balance: { ...prev.balance, amountMinor: balanceMinor } } : prev))
+  }, [])
+
+  const handleWsMessage = useCallback(
+    (env: WsEnvelope) => {
+      switch (env.type) {
+        case 'round:snapshot': {
+          const snap = env.data as SnapshotData
+          if (typeof snap.onlineCount === 'number') setOnlineCount(snap.onlineCount)
+          if (snap.recentHistory) setHistory(snap.recentHistory)
+          setActiveBets(snap.activeBets ?? [])
+          setMyBet(snap.myBet ?? null)
+          setMyQueuedBet(snap.myQueuedBet ?? null)
+          syncLiveMyBet(snap.myBet ?? null)
+          if (typeof snap.myBalanceMinor === 'number') {
+            applyBalanceMinor(snap.myBalanceMinor)
+          }
+          if (snap.round) {
+            setRound(snap.round)
+            liveRef.current.roundId = snap.round.roundId
+            liveRef.current.state = snap.round.state
+            liveRef.current.bettingStartsAtMs = snap.round.bettingStartsAtMs ?? 0
+            liveRef.current.bettingEndsAtMs = snap.round.bettingEndsAtMs ?? 0
+            liveRef.current.startedAtMs = snap.round.startedAtMs ?? 0
+            liveRef.current.crashPointX100 = snap.round.crashPointX100 ?? 0
+          }
+          break
+        }
+
+        case 'round:waiting': {
+          const d = env.data as RoundWaitingData
+          liveRef.current.roundId = d.roundId
+          liveRef.current.state = 'WAITING'
+          liveRef.current.bettingStartsAtMs = d.bettingStartsAtMs
+          liveRef.current.bettingEndsAtMs = d.bettingEndsAtMs
+          liveRef.current.startedAtMs = 0
+          liveRef.current.crashPointX100 = 0
+          syncLiveMyBet(null)
+
+          setRound({
+            roundId: d.roundId,
+            state: 'WAITING',
+            bettingStartsAtMs: d.bettingStartsAtMs,
+            bettingEndsAtMs: d.bettingEndsAtMs,
+            previousGameHash: d.previousGameHash,
+            terminatingHash: d.terminatingHash,
+            betCount: 0,
+            totalWageredMinor: 0,
+          })
+          setActiveBets([])
+          setMyBet(null)
+          break
+        }
+
+        case 'round:started': {
+          const d = env.data as RoundStartedData
+          liveRef.current.roundId = d.roundId
+          liveRef.current.state = 'RUNNING'
+          liveRef.current.startedAtMs = d.startedAtMs
+          liveRef.current.crashPointX100 = 0
+
+          setRound((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  roundId: d.roundId,
+                  state: 'RUNNING',
+                  startedAtMs: d.startedAtMs,
+                  betCount: d.betCount,
+                  totalWageredMinor: d.totalWageredMinor,
+                }
+              : prev,
+          )
+          break
+        }
+
+        case 'round:heartbeat': {
+          const d = env.data as RoundHeartbeatData
+          clockSync.nudgeFromHeartbeat(d.serverNowMs, Date.now())
+          break
+        }
+
+        case 'round:crashed': {
+          const d = env.data as RoundCrashedData
+          liveRef.current.roundId = d.roundId
+          liveRef.current.state = 'CRASHED'
+          liveRef.current.crashPointX100 = d.crashPointX100
+
+          setRound((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  roundId: d.roundId,
+                  state: 'CRASHED',
+                  crashPointX100: d.crashPointX100,
+                  gameHash: d.gameHash,
+                  crashedAtMs: d.crashedAtMs,
+                }
+              : prev,
+          )
+          setActiveBets((prev) =>
+            prev.map((b) => (b.status === 'ACTIVE' ? { ...b, status: 'BUSTED' } : b)),
+          )
+          setMyBet((prev) => {
+            if (prev && prev.status === 'ACTIVE') {
+              const next: MyBetPublic = { ...prev, status: 'BUSTED' }
+              syncLiveMyBet(next)
+              return next
+            }
+            return prev
+          })
+          setHistory((prev) => {
+            if (prev.some((h) => h.roundId === d.roundId)) return prev
+            return [{ roundId: d.roundId, crashPointX100: d.crashPointX100, gameHash: d.gameHash }, ...prev].slice(0, 30)
+          })
+          break
+        }
+
+        case 'bet:placed': {
+          const b = env.data as BetPublic
+          const currentUID = userRef.current?.userId ?? null
+          if (b.status === 'ACTIVE') {
+            setActiveBets((prev) => {
+              if (prev.some((item) => item.betId === b.betId)) return prev
+              return [...prev, b].sort((a, z) => z.amountMinor - a.amountMinor)
+            })
+            setRound((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    betCount: prev.betCount + 1,
+                    totalWageredMinor: prev.totalWageredMinor + b.amountMinor,
+                  }
+                : prev,
+            )
+            if (currentUID && b.userId === currentUID) {
+              setMyQueuedBet((prevQ) => (prevQ?.betId === b.betId ? null : prevQ))
+              setMyBet((prev) => {
+                const next: MyBetPublic = {
+                  betId: b.betId,
+                  roundId: b.roundId,
+                  amountMinor: b.amountMinor,
+                  autoCashoutX100: prev?.betId === b.betId ? prev.autoCashoutX100 : undefined,
+                  status: 'ACTIVE',
+                }
+                syncLiveMyBet(next)
+                return next
+              })
+            }
+          } else if (b.status === 'QUEUED' && currentUID && b.userId === currentUID) {
+            setMyQueuedBet({
+              betId: b.betId,
+              amountMinor: b.amountMinor,
+              status: 'QUEUED',
+            })
+            setFeedback({ kind: 'info', message: `已預約下一局下注 ${formatUsdMinor(b.amountMinor)}` })
+          }
+          break
+        }
+
+        case 'bet:cancelled': {
+          const d = env.data as BetCancelledData
+          const currentUID = userRef.current?.userId ?? null
+          setActiveBets((prev) => prev.filter((b) => b.betId !== d.betId))
+          if (d.roundId !== null) {
+            setRound((prev) =>
+              prev && prev.roundId === d.roundId
+                ? {
+                    ...prev,
+                    betCount: Math.max(0, prev.betCount - 1),
+                    totalWageredMinor: Math.max(0, prev.totalWageredMinor - d.refundedMinor),
+                  }
+                : prev,
+            )
+          }
+          if (currentUID && d.userId === currentUID) {
+            setMyBet((prev) => {
+              if (prev?.betId === d.betId) {
+                syncLiveMyBet(null)
+                return null
+              }
+              return prev
+            })
+            setMyQueuedBet((prev) => (prev?.betId === d.betId ? null : prev))
+            setFeedback({ kind: 'info', message: `已取消下注並退還 ${formatUsdMinor(d.refundedMinor)}` })
+          }
+          break
+        }
+
+        case 'bet:cashed_out': {
+          const d = env.data as BetCashedOutData
+          const currentUID = userRef.current?.userId ?? null
+          setActiveBets((prev) =>
+            prev.map((b) =>
+              b.betId === d.betId
+                ? {
+                    ...b,
+                    status: 'CASHED_OUT',
+                    cashoutX100: d.cashoutX100,
+                    payoutMinor: d.payoutMinor,
+                    profitMinor: d.profitMinor,
+                    isAutoCashout: d.auto,
+                  }
+                : b,
+            ),
+          )
+          if (currentUID && d.userId === currentUID) {
+            setMyBet((prev) => {
+              const next: MyBetPublic = {
+                betId: d.betId,
+                roundId: d.roundId,
+                amountMinor: prev?.amountMinor ?? d.payoutMinor - d.profitMinor,
+                autoCashoutX100: prev?.autoCashoutX100,
+                status: 'CASHED_OUT',
+                cashoutX100: d.cashoutX100,
+                payoutMinor: d.payoutMinor,
+                profitMinor: d.profitMinor,
+                isAutoCashout: d.auto,
+              }
+              syncLiveMyBet(next)
+              return next
+            })
+            setFeedback({
+              kind: 'info',
+              message: `${d.auto ? '自動' : '手動'}跳車成功 @ ${formatMultiplier(d.cashoutX100)}，派彩 ${formatUsdMinor(d.payoutMinor)}`,
+            })
+          }
+          break
+        }
+
+        case 'wallet:balance_updated': {
+          const d = env.data as WalletBalanceUpdatedData
+          if (typeof d.balanceMinor === 'number') {
+            applyBalanceMinor(d.balanceMinor)
+          }
+          break
+        }
+
+        case 'presence:count': {
+          const d = env.data as PresenceCountData
+          if (typeof d.onlineCount === 'number') setOnlineCount(d.onlineCount)
+          break
+        }
+
+        case 'error': {
+          const d = env.data as WsErrorData
+          setFeedback({ kind: 'error', message: errorMessageForCode(d.code, d.message) })
+          break
+        }
+      }
+    },
+    [applyBalanceMinor, clockSync, syncLiveMyBet],
+  )
+
+  // Restore stored session on initial mount.
+  useEffect(() => {
+    const stored = loadStoredToken()
+    if (!stored) return
+    let cancelled = false
+    getMe(stored)
+      .then((profile) => {
+        if (!cancelled) {
+          setUser(profile)
+          setToken(stored)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err instanceof ApiError && err.status === 401) {
+          clearStoredToken()
+          setToken(null)
+          wsRef.current?.setToken(null)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Initialize WebSocket client once.
+  useEffect(() => {
+    const client = new CrashWsClient({
+      clockSync,
+      onMessage: handleWsMessage,
+      onStateChange: setConnState,
+      onClockUpdated: (nextRtt) => setRttMs(nextRtt),
+    })
+    wsRef.current = client
+    client.start(loadStoredToken())
+    return () => {
+      client.stop()
+      wsRef.current = null
+    }
+  }, [clockSync, handleWsMessage])
+
+  const completeAuth = (nextToken: string, profile: UserProfile) => {
+    saveStoredToken(nextToken)
+    setToken(nextToken)
+    setUser(profile)
+    setAuthError(null)
+    setAuthDialogOpen(false)
+    setFeedback({ kind: 'info', message: `歡迎，${profile.username}（餘額 ${formatUsdMinor(profile.balance.amountMinor)}）` })
+    wsRef.current?.setToken(nextToken)
+  }
+
+  const handleGuestStart = async () => {
+    setAuthBusy(true)
+    setAuthError(null)
+    try {
+      const res = await guestAuth()
+      completeAuth(res.token, res.user)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '建立遊客帳號失敗'
+      setAuthError(msg)
+      setFeedback({ kind: 'error', message: msg })
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleLogin = async (username: string) => {
+    setAuthBusy(true)
+    setAuthError(null)
+    try {
+      const res = await loginAuth(username)
+      completeAuth(res.token, res.user)
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : '登入失敗')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleLogout = () => {
+    clearStoredToken()
+    setToken(null)
+    setUser(null)
+    setMyBet(null)
+    setMyQueuedBet(null)
+    syncLiveMyBet(null)
+    setAuthDialogOpen(false)
+    setFeedback({ kind: 'info', message: '已登出，目前為匿名觀戰模式。' })
+    wsRef.current?.setToken(null)
+  }
+
+  const handlePlaceBet = (amountMinor: number, autoCashoutX100: number | null, queueIfRunning: boolean) => {
+    if (!token || !user) {
+      setAuthDialogOpen(true)
+      return
+    }
+    setFeedback(null)
+    if (autoCashoutX100 !== null) {
+      liveRef.current.myAutoCashoutX100 = autoCashoutX100
+    }
+    wsRef.current?.send('bet:place', {
+      roundId: round?.roundId ?? 0,
+      amountMinor,
+      autoCashoutX100,
+      queueIfRunning,
+    })
+  }
+
+  const handleCancelBet = () => {
+    setFeedback(null)
+    wsRef.current?.send('bet:cancel', { roundId: myQueuedBet ? 0 : (round?.roundId ?? 0) })
+  }
+
+  const handleCashout = () => {
+    setFeedback(null)
+    wsRef.current?.send('bet:cashout', { roundId: round?.roundId ?? 0 })
+  }
+
+  const totalWageredMinor = round?.totalWageredMinor ?? activeBets.reduce((sum, b) => sum + b.amountMinor, 0)
 
   return (
-    <main className="shell">
-      <header className="header">
-        <p className="eyebrow">bustabit-frontend / Milestone M0</p>
-        <h1>Bustabit Demo 前端骨架</h1>
-        <p className="lead">
-          React + Vite + TypeScript 契約驗證殼層。60fps Canvas 曲線、WebSocket 即時同步與下注介面將於 M2 實作。
-        </p>
-      </header>
+    <div className="app-frame">
+      <TopBar
+        connState={connState}
+        rttMs={rttMs}
+        onlineCount={onlineCount}
+        user={user}
+        onOpenAuth={() => {
+          setAuthError(null)
+          setAuthDialogOpen(true)
+        }}
+      />
 
-      <section className="grid" aria-label="共享數學契約常數">
-        <article className="card">
-          <span className="card-label">幣別與單位</span>
-          <strong className="card-value">{CURRENCY_USD} cents</strong>
-        </article>
-        <article className="card">
-          <span className="card-label">莊家優勢（RTP 99%）</span>
-          <strong className="card-value tabular-nums">{DEFAULT_HOUSE_EDGE_PCT}%</strong>
-        </article>
-        <article className="card">
-          <span className="card-label">成長係數 k</span>
-          <strong className="card-value tabular-nums">{GROWTH_RATE_PER_MS} / ms</strong>
-        </article>
-        <article className="card">
-          <span className="card-label">最大倍率上限</span>
-          <strong className="card-value tabular-nums">{formatMultiplier(DEFAULT_MAX_CAP_X100)}</strong>
-        </article>
-      </section>
+      <HistoryBar items={history} />
 
-      <section className="sandbox" aria-labelledby="math-check-heading">
-        <h2 id="math-check-heading">M0 數學核心即時試算</h2>
-        <p>
-          使用與 <code>bustabit-backend</code>（Go 1.27.5）完全一致的確定性公式與整數 Floor 賠付規則（到達 2.00x 需{' '}
-          <span className="tabular-nums">{preview.timeTo2x}</span> ms）。
-        </p>
+      <main className="workspace">
+        <div className="primary-col">
+          <CrashCanvas
+            liveRef={liveRef}
+            clockSync={clockSync}
+            cashoutPayoutRef={cashoutPayoutRef}
+          />
 
-        <div className="controls">
-          <label className="field" htmlFor="elapsed-input">
-            開局經過時間（ms）
-            <input
-              id="elapsed-input"
-              type="number"
-              min={0}
-              max={150000}
-              step={100}
-              value={elapsedMs}
-              onChange={(e) => setElapsedMs(Number(e.target.value))}
-            />
-          </label>
-          <label className="field" htmlFor="bet-input">
-            下注金額（USD）
-            <input
-              id="bet-input"
-              type="number"
-              min={1}
-              max={100000}
-              step={1}
-              value={betDollars}
-              onChange={(e) => setBetDollars(Number(e.target.value))}
-            />
-          </label>
+          <BetPanel
+            round={round}
+            user={user}
+            myBet={myBet}
+            myQueuedBet={myQueuedBet}
+            connected={connState === 'connected'}
+            cashoutPayoutRef={cashoutPayoutRef}
+            feedback={feedback}
+            authBusy={authBusy}
+            onQuickGuest={handleGuestStart}
+            onOpenAuth={() => {
+              setAuthError(null)
+              setAuthDialogOpen(true)
+            }}
+            onPlaceBet={handlePlaceBet}
+            onCancelBet={handleCancelBet}
+            onCashout={handleCashout}
+          />
         </div>
 
-        <div className="readout" aria-live="polite">
-          <div className="readout-item">
-            <span>當下倍率</span>
-            <strong className="tabular-nums">{formatMultiplier(preview.multX100)}</strong>
-          </div>
-          <div className="readout-item">
-            <span>預估派彩（向下取整）</span>
-            <strong className="tabular-nums">{formatUsdMinor(preview.payout.payoutMinor)}</strong>
-          </div>
-          <div className="readout-item">
-            <span>預估淨利</span>
-            <strong className="tabular-nums">{formatUsdMinor(preview.payout.profitMinor)}</strong>
-          </div>
-        </div>
+        <PlayersTable
+          bets={activeBets}
+          currentUserId={user?.userId ?? null}
+          totalWageredMinor={totalWageredMinor}
+        />
+      </main>
 
-        <span className="status-line">契約狀態：M0 黃金向量已對齊，等待 M2 串接 WS 與 Canvas</span>
-      </section>
-    </main>
+      <AuthDialog
+        open={authDialogOpen}
+        user={user}
+        busy={authBusy}
+        error={authError}
+        onClose={() => setAuthDialogOpen(false)}
+        onGuestStart={handleGuestStart}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
+      />
+    </div>
   )
 }
 

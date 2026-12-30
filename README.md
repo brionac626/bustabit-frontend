@@ -2,27 +2,45 @@
 
 Bustabit Demo 的前端應用程式（**React + Vite + TypeScript**）。
 
-> **當前狀態**：**M0 骨架已完成**（設計 Token、數學核心、零依賴 Web Crypto Provably Fair 驗證模組與黃金測試向量全數通過）。60fps Canvas 曲線、WebSocket 即時同步與遊戲 UI 將於 **M2–M4** 實作。
+> **當前狀態**：**M2 已完成**（WebSocket 自動重連、NTP 風格 `ClockSync`、60fps `CrashCanvas`、下注／預約／手動與自動跳車面板、即時玩家表、歷史爆點列、遊客／帳號登入 Dialog）。雙向錢包與聊天室／驗證器弹窗將於 **M3–M4** 實作。
 
 ## 目錄結構
 
 ```text
 src/
+  api/
+    client.ts             # REST API client（RFC 7807 錯誤解析與 token 儲存）
+    types.ts              # 共享 API / WebSocket 型別與 LiveGameState
+  components/
+    AuthDialog.tsx        # 原生 <dialog closedby="any"> 遊客／帳號登入視窗
+    BetPanel.tsx          # 下注、預約下一局、自動跳車與 60fps 跳車按鈕
+    CrashCanvas.tsx       # 60fps DPR Canvas、Nice Numbers 動態軸、零 React 重繪
+    HistoryBar.tsx        # 歷史爆點膠囊列
+    PlayersTable.tsx      # 當局玩家列表與彩池
+    TopBar.tsx            # 連線延遲、線上人數、餘額與帳號列
   core/
+    clockSync.ts          # 最小 RTT 滑動視窗時鐘偏移校準
     math.ts               # BigInt 52-bit 爆點計算、成長公式與整數 Floor 賠付
+    niceAxis.ts           # 1-2-5 Nice Numbers 動態座標軸刻度
     provablyFair.ts       # Web Crypto API（SHA-256 雜湊鏈與 HMAC-SHA256）
-  styles/tokens.css       # 深淺色設計 Token（color-scheme + light-dark()）
-  App.tsx                 # M0 契約檢查殼層
+  realtime/
+    wsClient.ts           # 自動重連 WebSocket 客戶端與 clock:ping 探針
+  styles/
+    tokens.css            # 深淺色設計 Token（color-scheme + light-dark()）
+    app.css               # 交易終端風格響應式樣式
 tests/
+  clockSync.test.ts       # NTP 時鐘校準單元測試
   math.test.ts            # Vitest 黃金向量測試
+  niceAxis.test.ts        # 動態座標軸單元測試
   fixtures/game-math-and-vectors.json
 ```
 
 ## 常用指令
 
 ```bash
-npm run dev         # 啟動開發伺服器
-npm run typecheck   # TypeScript 型別檢查（tsc --noEmit）
+npm run dev         # 啟動開發伺服器（:5173，代理 /api 與 /ws 至 :8080）
+npm run typecheck   # TypeScript 型別檢查（tsc -b --noEmit）
+npm run lint        # oxlint 靜態檢查
 npm test            # 執行 Vitest 測試
 npm run build       # 正式建置
 ```
