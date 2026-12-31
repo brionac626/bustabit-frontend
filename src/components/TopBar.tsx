@@ -8,9 +8,18 @@ export interface TopBarProps {
   user: UserProfile | null
   onOpenAuth: () => void
   onOpenWallet: () => void
+  onOpenFairness: () => void
 }
 
-export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth, onOpenWallet }: TopBarProps) {
+export function TopBar({
+  connState,
+  rttMs,
+  onlineCount,
+  user,
+  onOpenAuth,
+  onOpenWallet,
+  onOpenFairness,
+}: TopBarProps) {
   const connLabel =
     connState === 'connected'
       ? rttMs !== null
@@ -24,7 +33,7 @@ export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth, onOpen
     <header className="topbar">
       <div className="brand-group">
         <h1 className="brand-title">Bustabit Demo</h1>
-        <span className="brand-tag">Provably Fair · M3</span>
+        <span className="brand-tag">Provably Fair · M4</span>
       </div>
 
       <div className="topbar-meta">
@@ -36,6 +45,16 @@ export function TopBar({ connState, rttMs, onlineCount, user, onOpenAuth, onOpen
         <span className="online-count tabular-nums" data-testid="online-count">
           線上 {onlineCount} 人
         </span>
+
+        <button
+          id="open-fairness-btn"
+          type="button"
+          className="account-btn"
+          onClick={onOpenFairness}
+          data-testid="fairness-btn"
+        >
+          公平驗證
+        </button>
 
         {user && (
           <button

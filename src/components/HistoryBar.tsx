@@ -3,9 +3,10 @@ import { formatMultiplier } from '../core/math.ts'
 
 export interface HistoryBarProps {
   items: HistoryItem[]
+  onSelectRound: (item: HistoryItem) => void
 }
 
-export function HistoryBar({ items }: HistoryBarProps) {
+export function HistoryBar({ items, onSelectRound }: HistoryBarProps) {
   return (
     <section className="history-bar" aria-label="歷史爆點紀錄" data-testid="history-bar">
       <span className="history-label">歷史爆點</span>
@@ -20,13 +21,16 @@ export function HistoryBar({ items }: HistoryBarProps) {
                 ? 'tier-high'
                 : 'tier-mid'
           return (
-            <span
+            <button
               key={item.roundId}
+              type="button"
               className={`history-pill tabular-nums ${tier}`}
-              title={`第 #${item.roundId} 局 · Hash: ${item.gameHash.slice(0, 12)}…`}
+              title={`點擊驗證第 #${item.roundId} 局 · Hash: ${item.gameHash.slice(0, 12)}…`}
+              data-testid={`history-pill-${item.roundId}`}
+              onClick={() => onSelectRound(item)}
             >
               {formatMultiplier(item.crashPointX100)}
-            </span>
+            </button>
           )
         })
       )}

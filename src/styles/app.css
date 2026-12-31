@@ -903,12 +903,297 @@ dialog.wallet-dialog::backdrop {
   font-size: 0.76rem;
 }
 
+/* M4 Side Rail & Bots Bar */
+.side-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.table-wrap {
+  max-height: 310px;
+}
+
+.bots-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.65rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  background-color: color-mix(in srgb, var(--surface-alt) 55%, transparent);
+  font-size: 0.78rem;
+}
+
+.bots-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.bots-toggle input[type='checkbox'] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.bots-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.bots-count-input {
+  width: 52px;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 0.2rem 0.3rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.quick-btn.preset-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: var(--accent-bg);
+}
+
+/* Clickable History Pills */
+button.history-pill {
+  cursor: pointer;
+  transition: transform 110ms ease, filter 120ms ease;
+}
+
+button.history-pill:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+button.history-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* M4 Chat Panel */
+.chat-panel {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-log {
+  height: 250px;
+  overflow-y: auto;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  font-size: 0.81rem;
+  scrollbar-width: thin;
+}
+
+.chat-empty {
+  margin: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.chat-row {
+  word-break: break-word;
+  line-height: 1.4;
+}
+
+.chat-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.chat-time {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.chat-user {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.chat-system {
+  padding: 0.32rem 0.5rem;
+  border-radius: 7px;
+  background-color: var(--amber-bg);
+  color: var(--text);
+}
+
+.role-badge.sys {
+  margin-left: 0;
+  background-color: var(--amber);
+  color: #0c1116;
+}
+
+.chat-error {
+  padding: 0.35rem 0.85rem;
+  font-size: 0.76rem;
+  background-color: var(--danger-bg);
+  color: var(--danger);
+}
+
+.chat-form {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
+.chat-input {
+  font-size: 0.84rem;
+  padding: 0.42rem 0.65rem;
+}
+
+.chat-send-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chat-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0.85rem 0.55rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+/* M4 Auto-Bet Strategy Panel */
+.bet-mode-tablist {
+  margin-top: -0.35rem;
+  margin-bottom: 0.85rem;
+}
+
+.auto-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.auto-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem 0.75rem;
+}
+
+.pct-input {
+  width: 72px;
+  flex-shrink: 0;
+}
+
+.auto-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.auto-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.auto-cta {
+  width: auto;
+  min-width: 170px;
+}
+
+/* M4 Provably Fair Modal */
+dialog.fairness-dialog {
+  width: min(740px, calc(100vw - 1.5rem));
+}
+
+.fairness-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background-color: var(--surface-alt);
+  margin-bottom: 0.75rem;
+  font-size: 0.76rem;
+  word-break: break-all;
+}
+
+.mono-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.verify-result-box {
+  padding: 0.8rem 0.95rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-alt);
+}
+
+.verify-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.55rem;
+}
+
+.verify-mult {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.verify-mult small {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.verify-kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.3rem 0.75rem;
+  font-size: 0.76rem;
+}
+
+.verify-kv dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.verify-kv dd {
+  margin: 0;
+  word-break: break-all;
+}
+
 @media (max-width: 960px) {
   .workspace {
     grid-template-columns: 1fr;
   }
 
-  .bet-grid {
+  .bet-grid,
+  .auto-grid {
     grid-template-columns: 1fr 1fr;
   }
 
@@ -924,11 +1209,16 @@ dialog.wallet-dialog::backdrop {
   }
 
   .bet-grid,
+  .auto-grid,
   .fault-grid {
     grid-template-columns: 1fr;
   }
 
   .canvas-card {
     height: 290px;
+  }
+
+  .auto-cta {
+    width: 100%;
   }
 }

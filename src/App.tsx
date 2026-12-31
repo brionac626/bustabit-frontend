@@ -2,17 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ApiError,
   clearStoredToken,
+  getBotsConfig,
+  getChatMessages,
+  getFairnessChain,
   getMe,
   guestAuth,
   loadStoredToken,
   loginAuth,
   saveStoredToken,
+  updateBotsConfig,
 } from './api/client.ts'
 import type {
   BetCancelledData,
   BetCashedOutData,
   BetPublic,
+  BotsConfig,
+  ChatMessage,
   ConnectionState,
+  FairnessChainInfo,
   HistoryItem,
   LiveGameState,
   MyBetPublic,
@@ -30,11 +37,20 @@ import type {
 } from './api/types.ts'
 import { AuthDialog } from './components/AuthDialog.tsx'
 import { BetPanel } from './components/BetPanel.tsx'
+import { ChatPanel } from './components/ChatPanel.tsx'
 import { CrashCanvas } from './components/CrashCanvas.tsx'
 import { HistoryBar } from './components/HistoryBar.tsx'
 import { PlayersTable } from './components/PlayersTable.tsx'
+import { ProvablyFairModal } from './components/ProvablyFairModal.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { WalletModal, type WalletTab } from './components/WalletModal.tsx'
+import {
+  type AutoBetConfig,
+  type AutoBetState,
+  DEFAULT_AUTO_BET_CONFIG,
+  computeNextBetAfterOutcome,
+  createInitialAutoBetState,
+} from './core/autoBet.ts'
 import { ClockSync } from './core/clockSync.ts'
 import { formatMultiplier, formatUsdMinor } from './core/math.ts'
 import { CrashWsClient } from './realtime/wsClient.ts'
@@ -53,6 +69,16 @@ const INITIAL_LIVE: LiveGameState = {
   myPayoutMinor: null,
 }
 
+const INITIAL_AUTO_STATE: AutoBetState = {
+  running: false,
+  roundsPlayed: 0,
+  wins: 0,
+  losses: 0,
+  netProfitMinor: 0,
+  nextBetMinor: DEFAULT_AUTO_BET_CONFIG.baseBetMinor,
+  stopReason: null,
+}
+
 function errorMessageForCode(code: string, fallback: string): string {
   switch (code) {
     case 'UNAUTHORIZED':
@@ -69,6 +95,8 @@ function errorMessageForCode(code: string, fallback: string): string {
       return '此注單已完成跳車結算。'
     case 'BET_NOT_FOUND':
       return '目前沒有可操作的注單。'
+    case 'RATE_LIMITED':
+      return '發言過於頻繁，請稍候再試。'
     default:
       return fallback || '操作失敗，請稍後再試。'
   }
@@ -80,6 +108,8 @@ export function App() {
   const cashoutPayoutRef = useRef<HTMLSpanElement | null>(null)
   const wsRef = useRef<CrashWsClient | null>(null)
   const userRef = useRef<UserProfile | null>(null)
+  const myBetRef = useRef<MyBetPublic | null>(null)
+  const roundRef = useRef<RoundPublic | null>(null)
 
   const [token, setToken] = useState<string | null>(() => loadStoredToken())
   const [user, setUser] = useState<UserProfile | null>(null)
@@ -97,6 +127,23 @@ export function App() {
   })
   const [walletEventSeq, setWalletEventSeq] = useState(0)
 
+  const [fairnessOpen, setFairnessOpen] = useState(false)
+  const [fairnessInfo, setFairnessInfo] = useState<FairnessChainInfo | null>(null)
+  const [selectedFairnessRound, setSelectedFairnessRound] = useState<HistoryItem | null>(null)
+
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
+  const [chatError, setChatError] = useState<string | null>(null)
+
+  const [botsConfig, setBotsConfig] = useState<BotsConfig>({ enabled: true, count: 12 })
+  const [botsBusy, setBotsBusy] = useState(false)
+
+  const [autoBetConfig, setAutoBetConfig] = useState<AutoBetConfig>(DEFAULT_AUTO_BET_CONFIG)
+  const [autoBetState, setAutoBetState] = useState<AutoBetState>(INITIAL_AUTO_STATE)
+  const autoCfgRef = useRef<AutoBetConfig>(DEFAULT_AUTO_BET_CONFIG)
+  const autoStateRef = useRef<AutoBetState>(INITIAL_AUTO_STATE)
+  const autoActiveBetRef = useRef<{ roundId: number; wagerMinor: number } | null>(null)
+  const autoPlacedRoundRef = useRef<number>(0)
+
   const [connState, setConnState] = useState<ConnectionState>('connecting')
   const [rttMs, setRttMs] = useState<number | null>(null)
   const [onlineCount, setOnlineCount] = useState(1)
@@ -111,7 +158,23 @@ export function App() {
     userRef.current = user
   }, [user])
 
-  // Clean ?wallet=return from the URL after initializing WalletModal state.
+  useEffect(() => {
+    myBetRef.current = myBet
+  }, [myBet])
+
+  useEffect(() => {
+    roundRef.current = round
+  }, [round])
+
+  useEffect(() => {
+    autoCfgRef.current = autoBetConfig
+  }, [autoBetConfig])
+
+  useEffect(() => {
+    autoStateRef.current = autoBetState
+  }, [autoBetState])
+
+  // Clean ?wallet=return from URL after lazy WalletModal state init.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('wallet') === 'return') {
@@ -119,6 +182,29 @@ export function App() {
       const qs = params.toString()
       const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
       window.history.replaceState({}, '', cleanUrl)
+    }
+  }, [])
+
+  // Load initial fairness metadata, persisted chat messages, and bots config.
+  useEffect(() => {
+    let cancelled = false
+    getFairnessChain()
+      .then((info) => {
+        if (!cancelled) setFairnessInfo(info)
+      })
+      .catch(() => {})
+    getChatMessages(50)
+      .then((items) => {
+        if (!cancelled) setChatMessages(items)
+      })
+      .catch(() => {})
+    getBotsConfig()
+      .then((cfg) => {
+        if (!cancelled) setBotsConfig(cfg)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
     }
   }, [])
 
@@ -131,7 +217,38 @@ export function App() {
   }, [])
 
   const applyBalanceMinor = useCallback((balanceMinor: number) => {
-    setUser((prev) => (prev ? { ...prev, balance: { ...prev.balance, amountMinor: balanceMinor } } : prev))
+    setUser((prev) => {
+      if (!prev) return prev
+      const next = { ...prev, balance: { ...prev.balance, amountMinor: balanceMinor } }
+      userRef.current = next
+      return next
+    })
+  }, [])
+
+  const placeAutoBetIfReady = useCallback((roundId: number) => {
+    const st = autoStateRef.current
+    const cfg = autoCfgRef.current
+    const curUser = userRef.current
+    if (!st.running || !curUser || autoPlacedRoundRef.current === roundId) return
+    if (curUser.balance.amountMinor < st.nextBetMinor) {
+      const stopped: AutoBetState = {
+        ...st,
+        running: false,
+        stopReason: `餘額不足以支付下一注 ${formatUsdMinor(st.nextBetMinor)}`,
+      }
+      autoStateRef.current = stopped
+      setAutoBetState(stopped)
+      return
+    }
+    autoPlacedRoundRef.current = roundId
+    autoActiveBetRef.current = { roundId, wagerMinor: st.nextBetMinor }
+    liveRef.current.myAutoCashoutX100 = cfg.autoCashoutX100
+    wsRef.current?.send('bet:place', {
+      roundId,
+      amountMinor: st.nextBetMinor,
+      autoCashoutX100: cfg.autoCashoutX100,
+      queueIfRunning: false,
+    })
   }, [])
 
   const handleWsMessage = useCallback(
@@ -150,6 +267,7 @@ export function App() {
           }
           if (snap.round) {
             setRound(snap.round)
+            roundRef.current = snap.round
             liveRef.current.roundId = snap.round.roundId
             liveRef.current.state = snap.round.state
             liveRef.current.bettingStartsAtMs = snap.round.bettingStartsAtMs ?? 0
@@ -157,6 +275,9 @@ export function App() {
             liveRef.current.startedAtMs = snap.round.startedAtMs ?? 0
             liveRef.current.crashPointX100 = snap.round.crashPointX100 ?? 0
           }
+          getChatMessages(50)
+            .then((items) => setChatMessages(items))
+            .catch(() => {})
           break
         }
 
@@ -170,7 +291,7 @@ export function App() {
           liveRef.current.crashPointX100 = 0
           syncLiveMyBet(null)
 
-          setRound({
+          const nextRound: RoundPublic = {
             roundId: d.roundId,
             state: 'WAITING',
             bettingStartsAtMs: d.bettingStartsAtMs,
@@ -179,9 +300,12 @@ export function App() {
             terminatingHash: d.terminatingHash,
             betCount: 0,
             totalWageredMinor: 0,
-          })
+          }
+          roundRef.current = nextRound
+          setRound(nextRound)
           setActiveBets([])
           setMyBet(null)
+          placeAutoBetIfReady(d.roundId)
           break
         }
 
@@ -246,6 +370,21 @@ export function App() {
             if (prev.some((h) => h.roundId === d.roundId)) return prev
             return [{ roundId: d.roundId, crashPointX100: d.crashPointX100, gameHash: d.gameHash }, ...prev].slice(0, 30)
           })
+
+          // Settle loss for Auto-Bet if our active wager busted this round.
+          const pending = autoActiveBetRef.current
+          if (pending && pending.roundId === d.roundId && autoStateRef.current.running) {
+            autoActiveBetRef.current = null
+            const curBal = userRef.current?.balance.amountMinor ?? 0
+            const nextState = computeNextBetAfterOutcome(autoStateRef.current, autoCfgRef.current, {
+              won: false,
+              wagerMinor: pending.wagerMinor,
+              profitMinor: 0,
+              balanceMinor: curBal,
+            })
+            autoStateRef.current = nextState
+            setAutoBetState(nextState)
+          }
           break
         }
 
@@ -307,6 +446,9 @@ export function App() {
             )
           }
           if (currentUID && d.userId === currentUID) {
+            if (autoActiveBetRef.current && autoActiveBetRef.current.roundId === d.roundId) {
+              autoActiveBetRef.current = null
+            }
             setMyBet((prev) => {
               if (prev?.betId === d.betId) {
                 syncLiveMyBet(null)
@@ -338,11 +480,12 @@ export function App() {
             ),
           )
           if (currentUID && d.userId === currentUID) {
+            const wagerMinor = myBetRef.current?.amountMinor ?? d.payoutMinor - d.profitMinor
             setMyBet((prev) => {
               const next: MyBetPublic = {
                 betId: d.betId,
                 roundId: d.roundId,
-                amountMinor: prev?.amountMinor ?? d.payoutMinor - d.profitMinor,
+                amountMinor: prev?.amountMinor ?? wagerMinor,
                 autoCashoutX100: prev?.autoCashoutX100,
                 status: 'CASHED_OUT',
                 cashoutX100: d.cashoutX100,
@@ -357,6 +500,20 @@ export function App() {
               kind: 'info',
               message: `${d.auto ? '自動' : '手動'}跳車成功 @ ${formatMultiplier(d.cashoutX100)}，派彩 ${formatUsdMinor(d.payoutMinor)}`,
             })
+
+            const pending = autoActiveBetRef.current
+            if (pending && pending.roundId === d.roundId && autoStateRef.current.running) {
+              autoActiveBetRef.current = null
+              const curBal = (userRef.current?.balance.amountMinor ?? 0) + d.payoutMinor
+              const nextState = computeNextBetAfterOutcome(autoStateRef.current, autoCfgRef.current, {
+                won: true,
+                wagerMinor: pending.wagerMinor,
+                profitMinor: d.profitMinor,
+                balanceMinor: curBal,
+              })
+              autoStateRef.current = nextState
+              setAutoBetState(nextState)
+            }
           }
           break
         }
@@ -391,6 +548,16 @@ export function App() {
           break
         }
 
+        case 'chat:message': {
+          const m = env.data as ChatMessage
+          setChatError(null)
+          setChatMessages((prev) => {
+            if (prev.some((x) => x.id === m.id)) return prev
+            return [...prev, m].slice(-100)
+          })
+          break
+        }
+
         case 'presence:count': {
           const d = env.data as PresenceCountData
           if (typeof d.onlineCount === 'number') setOnlineCount(d.onlineCount)
@@ -399,12 +566,23 @@ export function App() {
 
         case 'error': {
           const d = env.data as WsErrorData
-          setFeedback({ kind: 'error', message: errorMessageForCode(d.code, d.message) })
+          const msg = errorMessageForCode(d.code, d.message)
+          if (d.code === 'RATE_LIMITED') {
+            setChatError(msg)
+          } else {
+            setFeedback({ kind: 'error', message: msg })
+          }
+          if (d.code === 'INSUFFICIENT_BALANCE' && autoStateRef.current.running) {
+            autoActiveBetRef.current = null
+            const stopped: AutoBetState = { ...autoStateRef.current, running: false, stopReason: msg }
+            autoStateRef.current = stopped
+            setAutoBetState(stopped)
+          }
           break
         }
       }
     },
-    [applyBalanceMinor, clockSync, syncLiveMyBet],
+    [applyBalanceMinor, clockSync, placeAutoBetIfReady, syncLiveMyBet],
   )
 
   // Restore stored session on initial mount.
@@ -453,6 +631,7 @@ export function App() {
     setUser(profile)
     setAuthError(null)
     setAuthDialogOpen(false)
+    setChatError(null)
     setFeedback({ kind: 'info', message: `歡迎，${profile.username}（餘額 ${formatUsdMinor(profile.balance.amountMinor)}）` })
     wsRef.current?.setToken(nextToken)
   }
@@ -494,6 +673,9 @@ export function App() {
     syncLiveMyBet(null)
     setAuthDialogOpen(false)
     setWalletOpen(false)
+    autoActiveBetRef.current = null
+    autoStateRef.current = INITIAL_AUTO_STATE
+    setAutoBetState(INITIAL_AUTO_STATE)
     setFeedback({ kind: 'info', message: '已登出，目前為匿名觀戰模式。' })
     wsRef.current?.setToken(null)
   }
@@ -525,6 +707,58 @@ export function App() {
     wsRef.current?.send('bet:cashout', { roundId: round?.roundId ?? 0 })
   }
 
+  const handleStartAutoBet = () => {
+    if (!user) {
+      setAuthDialogOpen(true)
+      return
+    }
+    const init = createInitialAutoBetState(autoBetConfig)
+    if (user.balance.amountMinor < init.nextBetMinor) {
+      const stopped: AutoBetState = {
+        ...init,
+        running: false,
+        stopReason: `餘額不足以啟動（需 ${formatUsdMinor(init.nextBetMinor)}）`,
+      }
+      autoStateRef.current = stopped
+      setAutoBetState(stopped)
+      return
+    }
+    autoPlacedRoundRef.current = 0
+    autoActiveBetRef.current = null
+    autoStateRef.current = init
+    setAutoBetState(init)
+    setFeedback({ kind: 'info', message: `已啟動自動策略（基礎注額 ${formatUsdMinor(init.nextBetMinor)}）` })
+    const curRound = roundRef.current
+    if (curRound && curRound.state === 'WAITING' && myBetRef.current?.status !== 'ACTIVE') {
+      placeAutoBetIfReady(curRound.roundId)
+    }
+  }
+
+  const handleStopAutoBet = () => {
+    const stopped: AutoBetState = {
+      ...autoStateRef.current,
+      running: false,
+      stopReason: '已手動停止自動策略',
+    }
+    autoStateRef.current = stopped
+    setAutoBetState(stopped)
+  }
+
+  const handleSendChat = (body: string) => {
+    setChatError(null)
+    wsRef.current?.send('chat:send', { body })
+  }
+
+  const handleUpdateBotsConfig = (next: BotsConfig) => {
+    setBotsBusy(true)
+    updateBotsConfig(next)
+      .then((saved) => setBotsConfig(saved))
+      .catch((err) => {
+        setFeedback({ kind: 'error', message: err instanceof Error ? err.message : '更新 Bots 設定失敗' })
+      })
+      .finally(() => setBotsBusy(false))
+  }
+
   const totalWageredMinor = round?.totalWageredMinor ?? activeBets.reduce((sum, b) => sum + b.amountMinor, 0)
 
   return (
@@ -547,9 +781,19 @@ export function App() {
           setWalletTab('deposit')
           setWalletOpen(true)
         }}
+        onOpenFairness={() => {
+          setSelectedFairnessRound(history[0] ?? null)
+          setFairnessOpen(true)
+        }}
       />
 
-      <HistoryBar items={history} />
+      <HistoryBar
+        items={history}
+        onSelectRound={(item) => {
+          setSelectedFairnessRound(item)
+          setFairnessOpen(true)
+        }}
+      />
 
       <main className="workspace">
         <div className="primary-col">
@@ -568,6 +812,11 @@ export function App() {
             cashoutPayoutRef={cashoutPayoutRef}
             feedback={feedback}
             authBusy={authBusy}
+            autoBetState={autoBetState}
+            autoBetConfig={autoBetConfig}
+            onAutoBetConfigChange={setAutoBetConfig}
+            onStartAutoBet={handleStartAutoBet}
+            onStopAutoBet={handleStopAutoBet}
             onQuickGuest={handleGuestStart}
             onOpenAuth={() => {
               setAuthError(null)
@@ -579,11 +828,28 @@ export function App() {
           />
         </div>
 
-        <PlayersTable
-          bets={activeBets}
-          currentUserId={user?.userId ?? null}
-          totalWageredMinor={totalWageredMinor}
-        />
+        <div className="side-rail">
+          <PlayersTable
+            bets={activeBets}
+            currentUserId={user?.userId ?? null}
+            totalWageredMinor={totalWageredMinor}
+            botsConfig={botsConfig}
+            botsBusy={botsBusy}
+            onUpdateBotsConfig={handleUpdateBotsConfig}
+          />
+
+          <ChatPanel
+            messages={chatMessages}
+            user={user}
+            connected={connState === 'connected'}
+            chatError={chatError}
+            onSendMessage={handleSendChat}
+            onNeedAuth={() => {
+              setAuthError(null)
+              setAuthDialogOpen(true)
+            }}
+          />
+        </div>
       </main>
 
       <AuthDialog
@@ -611,6 +877,13 @@ export function App() {
           setAuthDialogOpen(true)
         }}
         onBalanceChanged={applyBalanceMinor}
+      />
+
+      <ProvablyFairModal
+        open={fairnessOpen}
+        chainInfo={fairnessInfo}
+        initialRound={selectedFairnessRound}
+        onClose={() => setFairnessOpen(false)}
       />
     </div>
   )

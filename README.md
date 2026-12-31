@@ -2,24 +2,27 @@
 
 Bustabit Demo 的前端應用程式（**React + Vite + TypeScript**）。
 
-> **當前狀態**：**M3 已完成**（在 M2 即時遊戲循環基礎上新增 `WalletModal` 雙向出入金中心：入金模擬／Mock Checkout、出金凍結與失敗自動補償退款、故障注入開關、即時交易紀錄與不可變帳本流水）。聊天室、Bots、Auto-Bet 與驗證器弹窗將於 **M4** 實作。
+> **當前狀態**：**M4 已完成**（在 M3 核心與雙向錢包基礎上新增即時聊天室 `ChatPanel`、可配置虛擬玩家 Bots 控制列、`BetPanel` 自動下注策略機、與純瀏覽器 Web Crypto `ProvablyFairModal` 獨立驗證器）。正式容器編排與快速上線指引將於 **M5** 完成。
 
 ## 目錄結構
 
 ```text
 src/
   api/
-    client.ts             # REST API client（RFC 7807 錯誤解析、錢包 API 與 token 儲存）
-    types.ts              # 共享 API / WebSocket / 錢包與帳本型別
+    client.ts             # REST API client（Auth、錢包、聊天室、Bots、回合查詢）
+    types.ts              # 共享 API / WebSocket / 錢包 / 聊天 / Bots 型別
   components/
     AuthDialog.tsx        # 原生 <dialog closedby="any"> 遊客／帳號登入視窗
-    BetPanel.tsx          # 下注、預約下一局、自動跳車與 60fps 跳車按鈕
-    CrashCanvas.tsx       # 60fps DPR Canvas、Nice Numbers 動態軸、零 React 重繪
-    HistoryBar.tsx        # 歷史爆點膠囊列
-    PlayersTable.tsx      # 當局玩家列表與彩池
-    TopBar.tsx            # 連線延遲、線上人數、互動餘額/錢包按鈕與帳號列
+    BetPanel.tsx          # 手動下注／預約／自動跳車 + Auto-Bet 策略分頁
+    ChatPanel.tsx         # 純文字 XSS 防護即時聊天室與 >=10x 系統賀喜
+    CrashCanvas.tsx       # React.memo 60fps DPR Canvas、Nice Numbers 動態軸
+    HistoryBar.tsx        # 可點擊歷史爆點膠囊列（一鍵開啟公平驗證）
+    PlayersTable.tsx      # 當局玩家列表與可動態開關/調量 Bots 控制列
+    ProvablyFairModal.tsx # 純前端 Web Crypto 單局驗證與雜湊鏈回溯視窗
+    TopBar.tsx            # 連線延遲、線上人數、公平驗證、互動錢包與帳號列
     WalletModal.tsx       # 原生 <dialog> 雙向錢包、故障注入開關與帳本流水
   core/
+    autoBet.ts            # Auto-Bet 確定性策略機（止盈/止損/最大局數/Martingale 上限）
     clockSync.ts          # 最小 RTT 滑動視窗時鐘偏移校準
     math.ts               # BigInt 52-bit 爆點計算、成長公式與整數金額解析/賠付
     niceAxis.ts           # 1-2-5 Nice Numbers 動態座標軸刻度

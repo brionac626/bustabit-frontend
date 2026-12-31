@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { memo, useEffect, useRef, type RefObject } from 'react'
 import type { LiveGameState } from '../api/types.ts'
 import type { ClockSync } from '../core/clockSync.ts'
 import {
@@ -59,7 +59,11 @@ function readPalette(): Palette {
   }
 }
 
-export function CrashCanvas({ liveRef, clockSync, cashoutPayoutRef }: CrashCanvasProps) {
+export const CrashCanvas = memo(function CrashCanvas({
+  liveRef,
+  clockSync,
+  cashoutPayoutRef,
+}: CrashCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -342,4 +346,4 @@ export function CrashCanvas({ liveRef, clockSync, cashoutPayoutRef }: CrashCanva
       <canvas ref={canvasRef} className="crash-canvas" data-testid="crash-canvas" />
     </div>
   )
-}
+})

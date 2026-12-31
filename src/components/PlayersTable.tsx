@@ -1,18 +1,70 @@
-import type { BetPublic } from '../api/types.ts'
+import type { BetPublic, BotsConfig } from '../api/types.ts'
 import { formatMultiplier, formatUsdMinor } from '../core/math.ts'
 
 export interface PlayersTableProps {
   bets: BetPublic[]
   currentUserId: string | null
   totalWageredMinor: number
+  botsConfig: BotsConfig
+  botsBusy: boolean
+  onUpdateBotsConfig: (next: BotsConfig) => void
 }
 
-export function PlayersTable({ bets, currentUserId, totalWageredMinor }: PlayersTableProps) {
+export function PlayersTable({
+  bets,
+  currentUserId,
+  totalWageredMinor,
+  botsConfig,
+  botsBusy,
+  onUpdateBotsConfig,
+}: PlayersTableProps) {
   return (
     <aside className="players-panel" aria-label="當局玩家列表">
       <div className="players-header">
         <h2 className="players-title">當局玩家（{bets.length}）</h2>
         <span className="players-total tabular-nums">{formatUsdMinor(totalWageredMinor)}</span>
+      </div>
+
+      <div className="bots-bar" data-testid="bots-control-bar">
+        <label className="bots-toggle">
+          <input
+            type="checkbox"
+            data-testid="bots-enabled-switch"
+            checked={botsConfig.enabled}
+            disabled={botsBusy}
+            onChange={(e) => onUpdateBotsConfig({ ...botsConfig, enabled: e.target.checked })}
+            {...({ switch: '' } as Record<string, string>)}
+          />
+          <span>虛擬玩家 Bots</span>
+        </label>
+        <div className="bots-controls">
+          {[0, 12, 20].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className={`quick-btn tabular-nums ${botsConfig.count === preset && (preset === 0 ? !botsConfig.enabled : botsConfig.enabled) ? 'preset-active' : ''}`}
+              disabled={botsBusy}
+              data-testid={`bots-preset-${preset}`}
+              onClick={() => onUpdateBotsConfig({ enabled: preset > 0, count: preset })}
+            >
+              {preset}
+            </button>
+          ))}
+          <input
+            type="number"
+            aria-label="Bots 數量"
+            data-testid="bots-count-input"
+            className="bots-count-input tabular-nums"
+            min={0}
+            max={50}
+            value={botsConfig.count}
+            disabled={botsBusy}
+            onChange={(e) => {
+              const raw = Math.min(50, Math.max(0, Math.round(Number(e.target.value) || 0)))
+              onUpdateBotsConfig({ enabled: raw > 0 ? botsConfig.enabled : false, count: raw })
+            }}
+          />
+        </div>
       </div>
 
       <div className="table-wrap">

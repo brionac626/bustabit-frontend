@@ -250,3 +250,20 @@ export interface LedgerEntry {
   refId?: string
   createdAt: string
 }
+
+export type ChatMessageKind = 'user' | 'system'
+
+export interface ChatMessage {
+  id: string
+  kind: ChatMessageKind
+  userId?: string
+  username: string
+  body: string
+  meta?: Record<string, unknown>
+  createdAtMs: number
+}
+
+export interface BotsConfig {
+  enabled: boolean
+  count: number
+}

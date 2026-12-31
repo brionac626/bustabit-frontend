@@ -1,5 +1,7 @@
 import type {
   AuthResponse,
+  BotsConfig,
+  ChatMessage,
   CreateDepositRequest,
   CreateWithdrawalRequest,
   FairnessChainInfo,
@@ -101,6 +103,10 @@ export async function getRounds(limit = 30): Promise<RoundPublic[]> {
   return res.items
 }
 
+export async function getRound(roundId: number): Promise<RoundPublic> {
+  return requestJSON<RoundPublic>(`/api/v1/rounds/${roundId}`)
+}
+
 export async function listWalletTransactions(token: string, limit = 50): Promise<WalletTransaction[]> {
   const res = await requestJSON<{ items: WalletTransaction[] }>(`/api/v1/wallet/transactions?limit=${limit}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -140,5 +146,21 @@ export async function createWithdrawal(
     method: 'POST',
     headers,
     body: JSON.stringify(req),
+  })
+}
+
+export async function getChatMessages(limit = 50): Promise<ChatMessage[]> {
+  const res = await requestJSON<{ items: ChatMessage[] }>(`/api/v1/chat/messages?limit=${limit}`)
+  return res.items
+}
+
+export async function getBotsConfig(): Promise<BotsConfig> {
+  return requestJSON<BotsConfig>('/api/v1/bots/config')
+}
+
+export async function updateBotsConfig(cfg: BotsConfig): Promise<BotsConfig> {
+  return requestJSON<BotsConfig>('/api/v1/bots/config', {
+    method: 'PUT',
+    body: JSON.stringify(cfg),
   })
 }
