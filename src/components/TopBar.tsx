@@ -33,7 +33,7 @@ export function TopBar({
     <header className="topbar">
       <div className="brand-group">
         <h1 className="brand-title">Bustabit Demo</h1>
-        <span className="brand-tag">Provably Fair · M4</span>
+        <span className="brand-tag">Provably Fair · M5</span>
       </div>
 
       <div className="topbar-meta">
